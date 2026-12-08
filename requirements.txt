@@ -1,0 +1,4 @@
+sympy>=1.12
+# Optional for Cloud LLM (--provider gemini / openai / openrouter):
+google-genai>=1.0.0
+openai>=1.0.0

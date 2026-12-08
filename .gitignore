@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.env
+ghi_chu_bai_tap.txt
+*.docx
+TEAM_REPORT_DE_TAI_16.md
