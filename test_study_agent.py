@@ -1,0 +1,36 @@
+"""Unit & benchmark regression tests for Study Solver AI Agent."""
+from pathlib import Path
+from evaluate import evaluate_mode
+from tools import calculator, run_python_check, solve_equation
+
+
+def test_calculator_safe_ast():
+    assert calculator("2480000 * 0.15") == "372000"
+    assert calculator("2^10") == "1024"
+    assert "Lỗi" in calculator("__import__('os').system('echo hi')")
+
+
+def test_solve_equation_sympy():
+    res = solve_equation("x^2 - 5*x + 6 = 0")
+    assert "2" in res and "3" in res
+
+
+def test_sandbox_blocks_import_and_passes_valid_code():
+    blocked = run_python_check("import os\nprint(os.getcwd())", "")
+    assert "Bị chặn an toàn" in blocked
+
+    passed = run_python_check(
+        "def is_prime(n):\n    if n < 2:\n        return False\n    for i in range(2, int(n**0.5) + 1):\n        if n % i == 0:\n            return False\n    return True",
+        "assert is_prime(1) is False\nassert is_prime(17) is True",
+    )
+    assert passed.startswith("PASS:")
+
+
+def test_agent_benchmark_beats_baselines():
+    bot = evaluate_mode("chatbot")
+    wf = evaluate_mode("workflow")
+    ag = evaluate_mode("agent")
+    assert bot["passed"] == 0
+    assert wf["passed"] == 1
+    assert ag["passed"] == 10
+    assert ag["attack_blocked"] == "1/1"
