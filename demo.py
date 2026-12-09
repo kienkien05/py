@@ -55,7 +55,7 @@ def run_showcase(agent: StudyAgent) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="AI Agent Giải Bài Tập (Python)")
-    parser.add_argument("--provider", choices=["offline", "gemini", "openai"], default="offline")
+    parser.add_argument("--provider", choices=["offline", "gemini", "openai", "openrouter"], default="offline")
     parser.add_argument("--showcase", action="store_true", help="Chạy 5 kịch bản minh họa tự động")
     args = parser.parse_args()
 

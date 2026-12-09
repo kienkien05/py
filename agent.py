@@ -68,16 +68,33 @@ class CloudLLMClient:
 
     def __init__(self, provider: str = "gemini") -> None:
         self.provider = provider.lower()
-        from google import genai
-        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-        if not api_key or api_key.startswith("your_"):
-            raise RuntimeError("Thiếu GEMINI_API_KEY hợp lệ trong .env")
-        self.model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-        self.name = f"gemini:{self.model}"
-        self._client = genai.Client(api_key=api_key)
+        if self.provider in ("openai", "openrouter"):
+            from openai import OpenAI
+
+            api_key = (
+                os.environ.get("OPENROUTER_API_KEY", "").strip()
+                or os.environ.get("OPENAI_API_KEY", "").strip()
+            )
+            if not api_key or api_key.startswith("your_"):
+                raise RuntimeError("Thiếu OPENAI_API_KEY hoặc OPENROUTER_API_KEY hợp lệ trong .env")
+            base_url = os.environ.get("OPENAI_BASE_URL", "").strip() or (
+                "https://openrouter.ai/api/v1" if self.provider == "openrouter" else None
+            )
+            self.model = os.environ.get("OPENAI_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
+            self.name = f"{self.provider}:{self.model}"
+            self._client = OpenAI(api_key=api_key, base_url=base_url)
+        else:
+            from google import genai
+
+            api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+            if not api_key or api_key.startswith("your_"):
+                raise RuntimeError("Thiếu GEMINI_API_KEY hợp lệ trong .env")
+            self.model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+            self.name = f"gemini:{self.model}"
+            self._client = genai.Client(api_key=api_key)
 
     def generate(self, prompt: str) -> str:
-        if self.provider == "openai":
+        if self.provider in ("openai", "openrouter"):
             resp = self._client.chat.completions.create(
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
@@ -409,7 +426,7 @@ class StudyAgent:
                 "action_input": action_input,
             }
 
-            if maybe_final:
+            if maybe_final and (not action or action == "None"):
                 final_answer = maybe_final
                 rec["final_answer"] = final_answer
                 steps_log.append(rec)
