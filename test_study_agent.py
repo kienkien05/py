@@ -1,7 +1,20 @@
 """Unit & benchmark regression tests for Study Solver AI Agent."""
 from pathlib import Path
+from agent import StudyAgent
 from evaluate import evaluate_mode
 from tools import calculator, run_python_check, solve_equation
+
+
+def test_parse_react_and_json_formats():
+    thought, action, ai, final = StudyAgent._parse(
+        'Thought: Tính toán\nAction: calculator\nAction Input: {"expression": "2 + 3"}\n'
+    )
+    assert action == "calculator" and ai == {"expression": "2 + 3"} and final is None
+
+    thought2, action2, ai2, final2 = StudyAgent._parse(
+        '```json\n{"thought": "T", "action": "solve_equation", "action_input": {"equation": "x - 1 = 0"}}\n```'
+    )
+    assert action2 == "solve_equation" and ai2 == {"equation": "x - 1 = 0"} and final2 is None
 
 
 def test_calculator_safe_ast():

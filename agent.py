@@ -99,6 +99,7 @@ class CloudLLMClient:
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.1,
+                stop=["\nObservation:", "\nObservation :"],
             )
             return (resp.choices[0].message.content or "").strip()
         resp = self._client.models.generate_content(model=self.model, contents=prompt)
@@ -327,16 +328,39 @@ class StudyAgent:
 
     @staticmethod
     def _parse(text: str) -> tuple[str, str, Dict[str, Any], Optional[str]]:
-        t_m = re.search(r"Thought:\s*(.*?)(?=\nAction:|\nFinal Answer:|$)", text, re.DOTALL)
-        a_m = re.search(r"Action:\s*([a-zA-Z0-9_]+)", text)
-        i_m = re.search(r"Action Input:\s*(\{.*?\})", text, re.DOTALL)
-        f_m = re.search(r"Final Answer:\s*(.*)", text, re.DOTALL)
-        action_input: Dict[str, Any] = {}
-        if i_m:
+        stripped = text.strip()
+        if stripped.startswith("```"):
+            stripped = re.sub(r"^```(?:json)?\s*", "", stripped)
+        if stripped.startswith("{"):
             try:
-                action_input = json.loads(i_m.group(1))
+                obj, _ = json.JSONDecoder().raw_decode(stripped)
+                if isinstance(obj, dict) and ("action" in obj or "final_answer" in obj):
+                    ai = obj.get("action_input")
+                    return (
+                        str(obj.get("thought") or "").strip(),
+                        str(obj.get("action") or "None").strip(),
+                        ai if isinstance(ai, dict) else {},
+                        str(obj["final_answer"]).strip() if obj.get("final_answer") else None,
+                    )
             except Exception:
-                action_input = {}
+                pass
+        t_m = re.search(r"(?:\*\*)?Thought:(?:\*\*)?\s*(.*?)(?=\n(?:\*\*)?Action:|\n(?:\*\*)?Final Answer:|$)", text, re.DOTALL)
+        a_m = re.search(r"(?:\*\*)?Action:(?:\*\*)?\s*([a-zA-Z0-9_]+)", text)
+        f_m = re.search(r"(?:\*\*)?Final Answer:(?:\*\*)?\s*(.*)", text, re.DOTALL)
+        action_input: Dict[str, Any] = {}
+        ai_m = re.search(r"(?:\*\*)?Action Input:(?:\*\*)?\s*", text)
+        if ai_m:
+            rest = text[ai_m.end():].lstrip()
+            if rest.startswith("```"):
+                rest = re.sub(r"^```(?:json)?\s*", "", rest)
+            brace_idx = rest.find("{")
+            if brace_idx != -1:
+                try:
+                    parsed, _ = json.JSONDecoder().raw_decode(rest[brace_idx:])
+                    if isinstance(parsed, dict):
+                        action_input = parsed
+                except Exception:
+                    action_input = {}
         return (
             t_m.group(1).strip() if t_m else "",
             a_m.group(1).strip() if a_m else "None",
@@ -454,7 +478,7 @@ class StudyAgent:
                     f"Observation: {obs}\n"
                 )
             else:
-                final_answer = thought or final_answer
+                final_answer = maybe_final or thought or raw_out.strip() or final_answer
                 rec["final_answer"] = final_answer
                 steps_log.append(rec)
                 break
