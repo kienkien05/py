@@ -57,6 +57,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="AI Agent Giải Bài Tập (Python)")
     parser.add_argument("--provider", choices=["offline", "gemini", "openai", "openrouter"], default="offline")
     parser.add_argument("--showcase", action="store_true", help="Chạy 5 kịch bản minh họa tự động")
+    parser.add_argument("--no-system-prompt", action="store_true", help="Tắt System Prompt (Bước 2)")
+    parser.add_argument("--no-rag", action="store_true", help="Tắt RAG kho công thức (Bước 3)")
+    parser.add_argument("--no-memory", action="store_true", help="Tắt bộ nhớ ngắn hạn (Bước 3)")
+    parser.add_argument("--no-tools", action="store_true", help="Tắt toàn bộ Tools (Bước 4)")
+    parser.add_argument("--no-hitl", action="store_true", help="Tắt xác nhận phân quyền HITL (Bước 5)")
+    parser.add_argument("--no-guardrails", action="store_true", help="Tắt Guardrails chặn đầu vào (Bước 6)")
     args = parser.parse_args()
 
     llm = OfflineStudyLLM() if args.provider == "offline" else CloudLLMClient(args.provider)
@@ -64,13 +70,30 @@ def main() -> None:
         registry=build_study_registry(),
         llm=llm,
         approval_callback=lambda a, p: cli_approval(a, p, auto_yes=args.showcase),
+        enable_memory=not args.no_memory,
+        enable_safety=not args.no_guardrails,
+        enable_system_prompt=not args.no_system_prompt,
+        enable_tools=not args.no_tools,
+        enable_rag=not args.no_rag,
+        enable_hitl=not args.no_hitl,
     )
 
     if args.showcase:
         run_showcase(agent)
         return
 
-    print(f"AI Agent Giải Bài Tập đã sẵn sàng (Model: {llm.name}). Gõ 'exit' để thoát.\n")
+    disabled = [
+        name for flag, name in [
+            (args.no_system_prompt, "System Prompt"),
+            (args.no_rag, "RAG"),
+            (args.no_memory, "Memory"),
+            (args.no_tools, "Tools"),
+            (args.no_hitl, "HITL"),
+            (args.no_guardrails, "Guardrails"),
+        ] if flag
+    ]
+    status = f"ĐANG TẮT: {', '.join(disabled)}" if disabled else "BẬT ĐẦY ĐỦ 8 LỚP"
+    print(f"AI Agent Giải Bài Tập đã sẵn sàng (Model: {llm.name} | {status}). Gõ 'exit' để thoát.\n")
     while True:
         user_msg = input("Bạn > ").strip()
         if not user_msg or user_msg.lower() in {"exit", "quit"}:

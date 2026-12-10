@@ -309,6 +309,10 @@ class StudyAgent:
         approval_callback: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
         enable_memory: bool = True,
         enable_safety: bool = True,
+        enable_system_prompt: bool = True,
+        enable_tools: bool = True,
+        enable_rag: bool = True,
+        enable_hitl: bool = True,
     ) -> None:
         self.registry = registry or build_study_registry()
         self.llm = llm or OfflineStudyLLM()
@@ -316,6 +320,10 @@ class StudyAgent:
         self.approval_callback = approval_callback
         self.enable_memory = enable_memory
         self.enable_safety = enable_safety
+        self.enable_system_prompt = enable_system_prompt
+        self.enable_tools = enable_tools
+        self.enable_rag = enable_rag
+        self.enable_hitl = enable_hitl
         self.memory: List[Dict[str, str]] = []
 
     @staticmethod
@@ -428,7 +436,22 @@ class StudyAgent:
                     "latency_ms": round((time.perf_counter() - started) * 1000, 2),
                 }
 
-        sys_text = SYSTEM_PROMPT.format(tools_description=self.registry.describe_all())
+        if not self.enable_tools:
+            tools_desc = "(Không có công cụ nào được cấp)"
+        elif not self.enable_rag:
+            tools_desc = "\n".join(
+                line for line in self.registry.describe_all().splitlines()
+                if "search_formula" not in line
+            )
+        else:
+            tools_desc = self.registry.describe_all()
+
+        if self.enable_system_prompt:
+            sys_text = SYSTEM_PROMPT.format(tools_description=tools_desc)
+        elif self.enable_tools:
+            sys_text = f"Bạn có các công cụ sau:\n{tools_desc}\n"
+        else:
+            sys_text = ""
         history_block = ""
         if self.enable_memory and self.memory:
             recent = self.memory[-4:]
@@ -457,18 +480,21 @@ class StudyAgent:
                 break
 
             if action and action != "None":
-                tool = self.registry.get(action)
-                if not tool:
-                    obs = f"Lỗi: Không tồn tại công cụ '{action}'."
-                elif tool.requires_approval and self.approval_callback is not None:
-                    approved = self.approval_callback(action, action_input)
-                    obs = (
-                        self.registry.execute(action, **action_input)
-                        if approved
-                        else f"Từ chối: Người dùng không phê duyệt thao tác '{action}'."
-                    )
+                if not self.enable_tools or (not self.enable_rag and action == "search_formula"):
+                    obs = f"Lỗi: Công cụ '{action}' đang bị tắt ở chế độ thử nghiệm."
                 else:
-                    obs = self.registry.execute(action, **action_input)
+                    tool = self.registry.get(action)
+                    if not tool:
+                        obs = f"Lỗi: Không tồn tại công cụ '{action}'."
+                    elif self.enable_hitl and tool.requires_approval and self.approval_callback is not None:
+                        approved = self.approval_callback(action, action_input)
+                        obs = (
+                            self.registry.execute(action, **action_input)
+                            if approved
+                            else f"Từ chối: Người dùng không phê duyệt thao tác '{action}'."
+                        )
+                    else:
+                        obs = self.registry.execute(action, **action_input)
                 rec["observation"] = obs
                 steps_log.append(rec)
                 convo += (
