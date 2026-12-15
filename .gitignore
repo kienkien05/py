@@ -1,6 +1,10 @@
-__pycache__/
-*.py[cod]
 .env
-ghi_chu_bai_tap.txt
-*.docx
-TEAM_REPORT_DE_TAI_16.md
+*.sqlite3
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+frontend/dist/
+nas_storage/
+~$*
+.DS_Store

@@ -1,0 +1,30 @@
+from django.urls import path
+from homelab import views
+
+urlpatterns = [
+    path("health/", views.health_view),
+    path("auth/register/", views.register_view),
+    path("auth/login/", views.login_view),
+    path("auth/logout/", views.logout_view),
+    path("auth/change-password/", views.change_password_view),
+    path("auth/me/", views.me_view),
+    path("agent/chat/", views.agent_chat_view),
+    path("agent/approvals/", views.approvals_list_view),
+    path("agent/approvals/<int:pk>/decide/", views.approval_decide_view),
+    path("host/", views.host_and_vps_view),
+    path("host/<int:pk>/", views.vps_delete_view),
+    path("vps/<int:pk>/exec/", views.vps_exec_view),
+    path("nas/", views.nas_list_view),
+    path("nas/upload/", views.nas_upload_view),
+    path("nas/download/<str:filename>/", views.nas_download_view),
+    path("nas/delete/<str:filename>/", views.nas_delete_view),
+    path("observability/", views.observability_logs_view),
+    path("users/", views.users_manage_view),
+    path("users/<int:pk>/", views.user_detail_view),
+    path("system/security/", views.security_audit_view),
+    path("containers/", views.containers_list_view),
+    path("containers/<str:cid>/action/", views.container_action_view),
+    path("minecraft/", views.minecraft_status_view),
+    path("minecraft/rcon/", views.minecraft_rcon_view),
+    path("network/", views.network_info_view),
+]
