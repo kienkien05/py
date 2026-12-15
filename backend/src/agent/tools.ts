@@ -407,8 +407,17 @@ export function buildToolRegistry(db: DbClient, username: string, nasRoot = NAS_
     },
     {
       name: "create_user_account",
-      description: "Tạo tài khoản người dùng mới và cấp phân vùng NAS riêng (username, password, role, quota_mb).",
-      parameters: { type: "object", properties: { username: { type: "string" }, password: { type: "string" }, role: { type: "string" }, quota_mb: { type: "number" } } },
+      description:
+        "Tạo tài khoản Homelab mới (hỗ trợ role: user, nas, vps, operator, admin) và cấp phân vùng NAS riêng (username, password, role, quota_mb).",
+      parameters: {
+        type: "object",
+        properties: {
+          username: { type: "string" },
+          password: { type: "string" },
+          role: { type: "string", enum: ["user", "nas", "vps", "operator", "admin"] },
+          quota_mb: { type: "number" },
+        },
+      },
       allowedRoles: ["admin"],
       requiresApproval: true,
       run: async (input) => {
