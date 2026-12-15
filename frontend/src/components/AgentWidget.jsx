@@ -1,16 +1,6 @@
 import { useState } from "react";
 import { NavIcon } from "./Icons";
-
-const ALL_LAYERS_ON = {
-  step01_model: true,
-  step02_system_prompt: true,
-  step03_rag: true,
-  step04_tools_mcp: true,
-  step05_rbac: true,
-  step06_guardrails: true,
-  step07_cache_router: true,
-  step08_observability: true,
-};
+import { DEFAULT_LAYERS, getRolePrompts } from "../api/agentPresets";
 
 export default function AgentWidget({ user, approvals, apiFetch, onRefresh }) {
   const [open, setOpen] = useState(false);
@@ -32,7 +22,7 @@ export default function AgentWidget({ user, approvals, apiFetch, onRefresh }) {
     try {
       const res = await apiFetch("/agent/chat/", {
         method: "POST",
-        body: JSON.stringify({ prompt: text, provider, layers: ALL_LAYERS_ON }),
+        body: JSON.stringify({ prompt: text, provider, layers: DEFAULT_LAYERS }),
       });
       const data = await res.json();
       setMessages((prev) => [
@@ -111,12 +101,12 @@ export default function AgentWidget({ user, approvals, apiFetch, onRefresh }) {
               {approvals.map((item) => (
                 <div key={item.id} className="approval-card">
                   <div className="panel-head">
-                    <strong>#{item.id} · {item.tool_name}</strong>
+                    <strong>#{item.id} · {item.action || item.tool_name}</strong>
                     <span className={`pill ${item.status === "approved" ? "ok" : item.status === "rejected" ? "danger" : "warn"}`}>
                       {item.status}
                     </span>
                   </div>
-                  <div className="muted small">User: {item.username}</div>
+                  <div className="muted small">User: {item.username} · Input: <code>{JSON.stringify(item.action_input || {})}</code></div>
                   {item.execution_result && <div className="small top-gap">{item.execution_result}</div>}
                   {item.status === "pending" && user?.role === "admin" && (
                     <div className="row-actions top-gap">
@@ -133,8 +123,17 @@ export default function AgentWidget({ user, approvals, apiFetch, onRefresh }) {
         <>
           <div className="chatbot-body">
             {messages.length === 0 ? (
-              <div className="muted small">
-                Hỏi nhanh về CPU/RAM host, NAS, hoặc yêu cầu thao tác dịch vụ (có bảo vệ RBAC & Guardrails tự động).
+              <div className="stack-sm">
+                <div className="muted small">
+                  Xin chào <strong>{user?.username}</strong> ({user?.role}). Chọn nhanh tác vụ theo quyền của bạn:
+                </div>
+                <div className="row-actions" style={{ flexWrap: "wrap" }}>
+                  {getRolePrompts(user?.role).map((q) => (
+                    <button key={q} type="button" className="btn-chip" onClick={() => setPrompt(q)}>
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : (
               <div className="stack-sm">

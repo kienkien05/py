@@ -1,17 +1,5 @@
 import { useState } from "react";
-
-const LAYER_DEFS = [
-  ["step01_model", "01. Model (OpenRouter / Gemini)"],
-  ["step02_system_prompt", "02. System Prompt"],
-  ["step03_rag", "03. RAG & Memory"],
-  ["step04_tools_mcp", "04. Tools & MCP"],
-  ["step05_rbac", "05. RBAC & HITL"],
-  ["step06_guardrails", "06. Guardrails"],
-  ["step07_cache_router", "07. Cache & Router"],
-  ["step08_observability", "08. Observability"],
-];
-
-const DEFAULT_LAYERS = Object.fromEntries(LAYER_DEFS.map(([k]) => [k, true]));
+import { DEFAULT_LAYERS, LAYER_DEFS, getRolePrompts } from "../api/agentPresets";
 
 export default function AgentPage({ user, approvals, apiFetch, onRefresh }) {
   const [provider, setProvider] = useState("openrouter");
@@ -70,6 +58,14 @@ export default function AgentPage({ user, approvals, apiFetch, onRefresh }) {
             ))}
           </div>
 
+          <div className="row-actions top-gap" style={{ flexWrap: "wrap" }}>
+            {getRolePrompts(user?.role).map((q) => (
+              <button key={q} type="button" className="btn-chip" onClick={() => setPrompt(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+
           <form onSubmit={runAgent} className="stack-sm top-gap">
             <textarea
               rows={3}
@@ -119,7 +115,7 @@ export default function AgentPage({ user, approvals, apiFetch, onRefresh }) {
               {approvals.map((item) => (
                 <div key={item.id} className="approval-card">
                   <div className="panel-head">
-                    <strong>#{item.id} · {item.tool_name}</strong>
+                    <strong>#{item.id} · {item.action || item.tool_name}</strong>
                     <span className={`pill ${item.status === "approved" ? "ok" : item.status === "rejected" ? "danger" : "warn"}`}>
                       {item.status}
                     </span>
