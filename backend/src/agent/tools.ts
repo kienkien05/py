@@ -391,7 +391,37 @@ export function buildToolRegistry(db: DbClient, username: string, nasRoot = NAS_
             if (!a.internal) summary.push({ iface, address: a.address, family: a.family });
           }
         }
-        return JSON.stringify(summary.slice(0, 15));
+        return JSON.stringify({ interfaces: summary.slice(0, 15), exposed_ports: [80, 3001, 5001, 8080] });
+      },
+    },
+    {
+      name: "delete_vps_node",
+      description: "Xoá một VPS node khỏi danh sách quản lý (node_id).",
+      parameters: { type: "object", properties: { node_id: { type: "number" } } },
+      allowedRoles: ["vps", "operator", "admin"],
+      requiresApproval: true,
+      run: async (input) => {
+        const del = await db.run("DELETE FROM vps_nodes WHERE id = ?", [Number(input.node_id)]);
+        return del.changes ? `Đã xoá VPS node #${input.node_id}.` : `Không tìm thấy VPS node #${input.node_id}.`;
+      },
+    },
+    {
+      name: "list_storage_volumes",
+      description: "Xem danh sách các phân vùng ổ đĩa đang mount trên Homelab (OS, NAS, SATA Boot).",
+      parameters: { type: "object", properties: {} },
+      allowedRoles: ["vps", "operator", "admin"],
+      requiresApproval: false,
+      run: async () => JSON.stringify(await getStorageVolumes(db)),
+    },
+    {
+      name: "toggle_storage_volume",
+      description: "Bật hoặc tắt một phân vùng lưu trữ trong thống kê dung lượng (id, enabled).",
+      parameters: { type: "object", properties: { id: { type: "string" }, enabled: { type: "boolean" } } },
+      allowedRoles: ["admin"],
+      requiresApproval: true,
+      run: async (input) => {
+        const res = await toggleStorageVolume(db, String(input.id || ""), Boolean(input.enabled));
+        return res ? JSON.stringify(res) : `Không tìm thấy phân vùng '${input.id}'.`;
       },
     },
     {
@@ -439,19 +469,78 @@ export function buildToolRegistry(db: DbClient, username: string, nasRoot = NAS_
     },
     {
       name: "update_user_quota_role",
-      description: "Cấp lại vai trò hoặc dung lượng phân vùng NAS cho tài khoản.",
-      parameters: { type: "object", properties: { username: { type: "string" }, role: { type: "string" }, quota_mb: { type: "number" } } },
+      description: "Cấp lại vai trò, dung lượng phân vùng NAS hoặc khoá/mở khoá tài khoản (username, role, quota_mb, is_active).",
+      parameters: {
+        type: "object",
+        properties: {
+          username: { type: "string" },
+          role: { type: "string", enum: ["user", "nas", "vps", "operator", "admin"] },
+          quota_mb: { type: "number" },
+          is_active: { type: "boolean" },
+        },
+      },
       allowedRoles: ["admin"],
       requiresApproval: true,
       run: async (input) => {
         const uname = String(input.username || "").trim();
-        const userRow = await db.get<{ id: number; role: string; quota_mb: number }>("SELECT id, role, quota_mb FROM users WHERE username = ?", [uname]);
+        const userRow = await db.get<{ id: number; role: string; quota_mb: number; is_active: number }>(
+          "SELECT id, role, quota_mb, is_active FROM users WHERE username = ?",
+          [uname]
+        );
         if (!userRow) return `Lỗi: Không tìm thấy tài khoản '${uname}'.`;
         const nextRole = input.role ? (String(input.role).trim().toLowerCase() as Role) : (userRow.role as Role);
         if (!VALID_ROLES.includes(nextRole)) return `Lỗi: Vai trò phải thuộc ${VALID_ROLES.join(", ")}.`;
-        const nextQuota = input.quota_mb !== undefined && input.quota_mb !== null ? Math.max(1, Math.min(102400, Number(input.quota_mb))) : userRow.quota_mb;
-        await db.run("UPDATE users SET role = ?, quota_mb = ? WHERE id = ?", [nextRole, nextQuota, userRow.id]);
-        return `ĐÃ CẬP NHẬT: Tài khoản '${uname}' -> role=${nextRole}, phân vùng NAS=${nextQuota} MB.`;
+        const nextQuota =
+          input.quota_mb !== undefined && input.quota_mb !== null
+            ? Math.max(1, Math.min(102400, Number(input.quota_mb)))
+            : userRow.quota_mb;
+        const nextActive = typeof input.is_active === "boolean" ? (input.is_active ? 1 : 0) : userRow.is_active;
+        await db.run("UPDATE users SET role = ?, quota_mb = ?, is_active = ? WHERE id = ?", [
+          nextRole,
+          nextQuota,
+          nextActive,
+          userRow.id,
+        ]);
+        if (!nextActive) await db.run("DELETE FROM tokens WHERE user_id = ?", [userRow.id]);
+        return `ĐÃ CẬP NHẬT: '${uname}' -> role=${nextRole}, quota=${nextQuota} MB, active=${Boolean(nextActive)}.`;
+      },
+    },
+    {
+      name: "delete_user_account",
+      description: "Xoá vĩnh viễn một tài khoản Homelab (username).",
+      parameters: { type: "object", properties: { username: { type: "string" } } },
+      allowedRoles: ["admin"],
+      requiresApproval: true,
+      run: async (input) => {
+        const uname = String(input.username || "").trim();
+        const del = await db.run("DELETE FROM users WHERE username = ?", [uname]);
+        return del.changes ? `Đã xoá tài khoản '${uname}'.` : `Không tìm thấy tài khoản '${uname}'.`;
+      },
+    },
+    {
+      name: "list_pending_approvals",
+      description: "Xem danh sách các yêu cầu HITL đang chờ duyệt hoặc đã xử lý.",
+      parameters: { type: "object", properties: {} },
+      allowedRoles: ["user", "nas", "vps", "operator", "admin"],
+      requiresApproval: false,
+      run: async () => {
+        const rows = await db.all(
+          "SELECT id, username, role, action, status, decided_by, created_at FROM pending_approvals ORDER BY id DESC LIMIT 15"
+        );
+        return rows.length ? JSON.stringify(rows) : "Chưa có yêu cầu HITL nào.";
+      },
+    },
+    {
+      name: "list_recent_traces",
+      description: "Xem nhật ký thực thi (Observability Trace Log) gần nhất của AI Agent.",
+      parameters: { type: "object", properties: {} },
+      allowedRoles: ["operator", "admin"],
+      requiresApproval: false,
+      run: async () => {
+        const rows = await db.all(
+          "SELECT id, username, role, provider, query, blocked, latency_ms, created_at FROM agent_trace_logs ORDER BY id DESC LIMIT 15"
+        );
+        return rows.length ? JSON.stringify(rows) : "Chưa có nhật ký thực thi nào.";
       },
     },
     {
