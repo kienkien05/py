@@ -37,8 +37,8 @@ def _get_role_and_quota(user: User) -> tuple[str, int]:
 def _ensure_seed_vps() -> None:
     if not VPSNode.objects.exists():
         VPSNode.objects.bulk_create([
+            VPSNode(name="bachthuoclao-vps", host="100.92.194.216", port=22, ssh_user="bachthuoclao", status="online"),
             VPSNode(name="tlu-nas-01", host="192.168.1.10", port=22, ssh_user="ubuntu", status="online"),
-            VPSNode(name="tlu-vps-edge", host="103.18.42.15", port=22, ssh_user="root", status="online"),
         ])
 
 
@@ -272,15 +272,9 @@ def vps_exec_view(request, pk: int):
 
     password = request.data.get("password") or None
     try:
-        import paramiko
+        from agent_layers.step04_tools_mcp import exec_vps_ssh
 
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
-        ssh.connect(hostname=node.host, port=node.port, username=node.ssh_user, password=password, timeout=4)
-        _, stdout, stderr = ssh.exec_command(cmd, timeout=5)
-        out = stdout.read().decode("utf-8", errors="replace").strip()
-        err = stderr.read().decode("utf-8", errors="replace").strip()
-        ssh.close()
+        out, err = exec_vps_ssh(node, cmd, password)
         return Response({"ok": True, "node": node.name, "command": cmd, "stdout": out, "stderr": err})
     except Exception as exc:
         return Response({"ok": False, "node": node.name, "command": cmd, "error": f"SSH error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)

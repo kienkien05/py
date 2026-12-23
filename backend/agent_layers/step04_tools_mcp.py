@@ -122,9 +122,37 @@ def create_vps_node(name: str, host: str, port: int = 22, ssh_user: str = "root"
     return f"Đã cấp VPS node #{node.id} '{node.name}' ({node.ssh_user}@{node.host}:{node.port})."
 
 
+def exec_vps_ssh(node, command: str, password: str | None = None) -> tuple[str, str]:
+    """Thực thi lệnh SSH an toàn qua Paramiko (known_hosts + RejectPolicy + key/password)."""
+    import paramiko
+
+    client = paramiko.SSHClient()
+    client.load_system_host_keys()
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    key_env = os.environ.get("HOMELAB_SSH_KEY_PATH", "").strip()
+    default_key = Path.home() / ".ssh" / "id_ed25519"
+    key_file = key_env or (str(default_key) if default_key.is_file() else None)
+    try:
+        client.connect(
+            hostname=node.host,
+            port=node.port,
+            username=node.ssh_user,
+            password=password or None,
+            key_filename=None if password else key_file,
+            timeout=5,
+            allow_agent=False,
+            look_for_keys=True,
+        )
+        _, stdout, stderr = client.exec_command(command, timeout=8)
+        out = stdout.read().decode("utf-8", errors="replace").strip()
+        err_out = stderr.read().decode("utf-8", errors="replace").strip()
+        return out, err_out
+    finally:
+        client.close()
+
+
 def run_vps_ssh(node_id: int, command: str, password: str = "") -> str:
     """Chạy lệnh giám sát an toàn trên VPS qua Paramiko (allowlist + RejectPolicy)."""
-    import paramiko
     from homelab.models import VPSNode
 
     err = validate_ssh_command(command)
@@ -133,27 +161,11 @@ def run_vps_ssh(node_id: int, command: str, password: str = "") -> str:
     node = VPSNode.objects.filter(pk=node_id).first()
     if not node:
         return f"Không tìm thấy VPS node #{node_id}."
-    client = paramiko.SSHClient()
-    client.load_system_host_keys()
-    client.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
-        client.connect(
-            hostname=node.host,
-            port=node.port,
-            username=node.ssh_user,
-            password=password or None,
-            timeout=5,
-            allow_agent=False,
-            look_for_keys=True,
-        )
-        _, stdout, stderr = client.exec_command(command, timeout=8)
-        out = stdout.read().decode("utf-8", errors="replace").strip()
-        err_out = stderr.read().decode("utf-8", errors="replace").strip()
+        out, err_out = exec_vps_ssh(node, command, password or None)
         return json.dumps({"node": node.name, "command": command, "stdout": out, "stderr": err_out}, ensure_ascii=False)
     except Exception as exc:
         return f"Lỗi kết nối SSH tới {node.name} ({node.host}:{node.port}): {exc}"
-    finally:
-        client.close()
 
 
 def list_users() -> str:
@@ -194,8 +206,8 @@ def create_user_account(username: str, password: str, role: str = "nas", quota_m
     return f"ĐÃ TẠO TÀI KHOẢN: '{uname}' (role={r}, phân vùng NAS={q_mb} MB) thành công."
 
 
-def update_user_quota_role(username: str, role: str = "", quota_mb: int | None = None) -> str:
-    """Cấp lại vai trò hoặc dung lượng phân vùng NAS cho tài khoản (cần HITL)."""
+def update_user_quota_role(username: str, role: str = "", quota_mb: int | None = None, is_active: bool | None = None) -> str:
+    """Cấp lại vai trò, dung lượng phân vùng NAS hoặc khoá/mở khoá tài khoản (cần HITL)."""
     from django.contrib.auth.models import User
     from homelab.models import UserProfile
 
@@ -210,8 +222,44 @@ def update_user_quota_role(username: str, role: str = "", quota_mb: int | None =
         prof.role = r
     if quota_mb is not None:
         prof.quota_mb = max(1, min(102400, int(quota_mb)))
+    if is_active is not None:
+        u.is_active = bool(is_active)
+        u.save(update_fields=["is_active"])
     prof.save()
-    return f"ĐÃ CẬP NHẬT '{u.username}': role={prof.role}, quota_mb={prof.quota_mb} MB."
+    return f"ĐÃ CẬP NHẬT '{u.username}': role={prof.role}, quota_mb={prof.quota_mb} MB, active={u.is_active}."
+
+
+def delete_vps_node(node_id: int) -> str:
+    """Xoá một VPS node khỏi danh sách quản lý (cần HITL)."""
+    from homelab.models import VPSNode
+
+    deleted, _ = VPSNode.objects.filter(pk=int(node_id)).delete()
+    return f"Đã xoá VPS node #{node_id}." if deleted else f"Không tìm thấy VPS node #{node_id}."
+
+
+def delete_user_account(username: str) -> str:
+    """Xoá vĩnh viễn một tài khoản Homelab (cần HITL)."""
+    from django.contrib.auth.models import User
+
+    uname = username.strip()
+    deleted, _ = User.objects.filter(username=uname).delete()
+    return f"Đã xoá tài khoản '{uname}'." if deleted else f"Không tìm thấy tài khoản '{uname}'."
+
+
+def list_pending_approvals() -> str:
+    """Xem danh sách các yêu cầu HITL gần nhất."""
+    from homelab.models import PendingApproval
+
+    rows = list(PendingApproval.objects.order_by("-id").values("id", "username", "role", "action", "status", "decided_by")[:15])
+    return json.dumps(rows, ensure_ascii=False) if rows else "Chưa có yêu cầu HITL nào."
+
+
+def list_recent_traces() -> str:
+    """Xem nhật ký thực thi (Observability Trace Log) gần nhất."""
+    from homelab.models import AgentTraceLog
+
+    rows = list(AgentTraceLog.objects.order_by("-id").values("id", "username", "role", "provider", "query", "blocked", "latency_ms")[:15])
+    return json.dumps(rows, ensure_ascii=False) if rows else "Chưa có nhật ký thực thi nào."
 
 
 def list_containers_tool() -> str:
@@ -416,7 +464,17 @@ def build_homelab_registry(username: str) -> ToolRegistry:
             allowed_roles=("vps", "operator", "admin"),
         )
     )
-    # 3. Admin Users, Quotas, Security & Services
+    reg.register(
+        Tool(
+            name="delete_vps_node",
+            description="Xoá một VPS node khỏi danh sách quản lý (node_id).",
+            parameters={"type": "object", "properties": {"node_id": {"type": "integer"}}, "required": ["node_id"]},
+            func=delete_vps_node,
+            allowed_roles=("vps", "operator", "admin"),
+            requires_approval=True,
+        )
+    )
+    # 3. Admin Users, Quotas, HITL, Observability & Services
     reg.register(
         Tool(
             name="list_users",
@@ -429,8 +487,17 @@ def build_homelab_registry(username: str) -> ToolRegistry:
     reg.register(
         Tool(
             name="create_user_account",
-            description="Tạo tài khoản mới và cấp phân vùng NAS riêng (username, password, role, quota_mb).",
-            parameters={"type": "object", "properties": {"username": {"type": "string"}, "password": {"type": "string"}, "role": {"type": "string"}, "quota_mb": {"type": "integer"}}, "required": ["username", "password"]},
+            description="Tạo tài khoản Homelab mới (role: user, nas, vps, operator, admin) và cấp phân vùng NAS riêng.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "username": {"type": "string"},
+                    "password": {"type": "string"},
+                    "role": {"type": "string", "enum": ["user", "nas", "vps", "operator", "admin"]},
+                    "quota_mb": {"type": "integer"},
+                },
+                "required": ["username", "password"],
+            },
             func=create_user_account,
             allowed_roles=("admin",),
             requires_approval=True,
@@ -439,11 +506,48 @@ def build_homelab_registry(username: str) -> ToolRegistry:
     reg.register(
         Tool(
             name="update_user_quota_role",
-            description="Cấp lại vai trò hoặc dung lượng phân vùng NAS cho tài khoản.",
-            parameters={"type": "object", "properties": {"username": {"type": "string"}, "role": {"type": "string"}, "quota_mb": {"type": "integer"}}, "required": ["username"]},
+            description="Cấp lại vai trò, dung lượng phân vùng NAS hoặc khoá/mở khoá tài khoản.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "username": {"type": "string"},
+                    "role": {"type": "string", "enum": ["user", "nas", "vps", "operator", "admin"]},
+                    "quota_mb": {"type": "integer"},
+                    "is_active": {"type": "boolean"},
+                },
+                "required": ["username"],
+            },
             func=update_user_quota_role,
             allowed_roles=("admin",),
             requires_approval=True,
+        )
+    )
+    reg.register(
+        Tool(
+            name="delete_user_account",
+            description="Xoá vĩnh viễn một tài khoản Homelab (username).",
+            parameters={"type": "object", "properties": {"username": {"type": "string"}}, "required": ["username"]},
+            func=delete_user_account,
+            allowed_roles=("admin",),
+            requires_approval=True,
+        )
+    )
+    reg.register(
+        Tool(
+            name="list_pending_approvals",
+            description="Xem danh sách các yêu cầu HITL đang chờ duyệt hoặc đã xử lý.",
+            parameters={"type": "object", "properties": {}},
+            func=list_pending_approvals,
+            allowed_roles=("user", "nas", "vps", "operator", "admin"),
+        )
+    )
+    reg.register(
+        Tool(
+            name="list_recent_traces",
+            description="Xem nhật ký thực thi (Observability Trace Log) gần nhất của AI Agent.",
+            parameters={"type": "object", "properties": {}},
+            func=list_recent_traces,
+            allowed_roles=("operator", "admin"),
         )
     )
     reg.register(
